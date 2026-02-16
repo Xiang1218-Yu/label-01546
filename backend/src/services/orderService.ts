@@ -9,6 +9,9 @@ import { Order, CreateOrderParams, UpdateOrderParams, Review, CreateReviewParams
 import { RowDataPacket } from 'mysql2';
 import * as itemService from './itemService';
 import * as userService from './userService';
+import * as notificationService from './notificationService';
+import { AppError, ErrorCode, assertRequiredId } from '../utils/errors';
+import logger from '../utils/logger';
 
 /**
  * 生成订单编号
@@ -42,29 +45,56 @@ export const createOrder = async (
   buyerId: string,
   params: CreateOrderParams
 ): Promise<{ orderId: string; orderNo: string }> => {
+  assertRequiredId(buyerId, '买家ID');
   const { item_id, delivery_method = 'face_to_face', delivery_address, remark } = params;
+  
+  // 校验交付方式是否合法
+  const validDeliveryMethods = ['face_to_face', 'express', 'self_pickup'];
+  if (!validDeliveryMethods.includes(delivery_method)) {
+    throw AppError.badRequest('无效的交付方式', ErrorCode.VALIDATION_ERROR);
+  }
+  
+  // 快递配送必须提供收货地址
+  if (delivery_method === 'express' && (!delivery_address || delivery_address.trim().length === 0)) {
+    throw AppError.badRequest('快递配送必须提供收货地址', ErrorCode.VALIDATION_ERROR);
+  }
+  
+  // 收货地址长度限制
+  if (delivery_address && delivery_address.trim().length > 200) {
+    throw AppError.badRequest('收货地址不能超过200个字符', ErrorCode.VALIDATION_ERROR);
+  }
+  
+  // 备注长度限制
+  if (remark && remark.trim().length > 500) {
+    throw AppError.badRequest('备注不能超过500个字符', ErrorCode.VALIDATION_ERROR);
+  }
   
   // 获取物品信息
   const item = await itemService.getItemById(item_id);
   
+  // 校验物品价格必须为正数
+  if (!item.price || item.price <= 0) {
+    throw AppError.badRequest('物品价格异常，无法创建订单', ErrorCode.VALIDATION_ERROR);
+  }
+  
   // 检查物品状态是否可购买
   if (item.status !== 'published') {
     if (item.status === 'draft') {
-      throw new Error('该物品尚未发布，无法购买');
+      throw AppError.badRequest('该物品尚未发布，无法购买', ErrorCode.ITEM_NOT_PUBLISHED);
     } else if (item.status === 'sold') {
-      throw new Error('该物品已售出');
+      throw AppError.badRequest('该物品已售出', ErrorCode.ITEM_ALREADY_SOLD);
     } else if (item.status === 'removed') {
-      throw new Error('该物品已下架');
+      throw AppError.badRequest('该物品已下架', ErrorCode.ITEM_ALREADY_REMOVED);
     } else if (item.status === 'reserved') {
-      throw new Error('该物品已被预订');
+      throw AppError.badRequest('该物品已被预订', ErrorCode.ITEM_ALREADY_RESERVED);
     } else {
-      throw new Error('该物品当前状态不可购买');
+      throw AppError.badRequest('该物品当前状态不可购买', ErrorCode.ITEM_NOT_AVAILABLE);
     }
   }
   
   // 检查是否是自己的物品
   if (item.seller_id === buyerId) {
-    throw new Error('不能购买自己的物品');
+    throw AppError.badRequest('不能购买自己的物品', ErrorCode.ORDER_SELF_PURCHASE);
   }
   
   const connection = await getConnection();
@@ -102,6 +132,22 @@ export const createOrder = async (
     
     await connection.commit();
     
+    logger.info('订单创建成功', { orderId, orderNo, buyerId, sellerId: item.seller_id, itemId: item_id, price: item.price, deliveryMethod: delivery_method });
+
+    // 发送通知给卖家：有新订单
+    try {
+      await notificationService.createNotification(
+        item.seller_id,
+        '您有新的订单',
+        `买家已下单购买您的物品「${item.title}」，订单编号：${orderNo}，请及时处理。`,
+        'order',
+        orderId
+      );
+    } catch (notifyError) {
+      // 通知发送失败不影响主流程，仅记录错误
+      logger.error('发送订单创建通知失败', { error: String(notifyError) });
+    }
+    
     return { orderId, orderNo };
   } catch (error) {
     await connection.rollback();
@@ -119,6 +165,7 @@ export const createOrder = async (
  * @returns 返回订单详情
  */
 export const getOrderById = async (orderIdOrNo: string): Promise<Order> => {
+  assertRequiredId(orderIdOrNo, '订单ID');
   // 判断是UUID格式还是订单号格式
   const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderIdOrNo);
   
@@ -128,7 +175,7 @@ export const getOrderById = async (orderIdOrNo: string): Promise<Order> => {
   );
   
   if (orders.length === 0) {
-    throw new Error('订单不存在');
+    throw AppError.notFound('订单不存在', ErrorCode.ORDER_NOT_FOUND);
   }
   
   return orders[0];
@@ -148,7 +195,7 @@ export const getOrderDetail = async (
   
   // 检查权限：只有买家或卖家可以查看
   if (order.buyer_id !== userId && order.seller_id !== userId) {
-    throw new Error('无权查看此订单');
+    throw AppError.forbidden('无权查看此订单', ErrorCode.FORBIDDEN);
   }
   
   // 获取物品信息
@@ -178,16 +225,18 @@ export const payOrder = async (
   buyerId: string,
   paymentMethod: string
 ): Promise<void> => {
+  assertRequiredId(orderIdOrNo, '订单ID');
+  assertRequiredId(buyerId, '买家ID');
   const order = await getOrderById(orderIdOrNo);
   
   // 检查权限
   if (order.buyer_id !== buyerId) {
-    throw new Error('无权操作此订单');
+    throw AppError.forbidden('无权操作此订单', ErrorCode.FORBIDDEN);
   }
   
   // 检查订单状态
   if (order.status !== 'pending') {
-    throw new Error('订单状态不正确');
+    throw AppError.badRequest('订单状态不正确', ErrorCode.ORDER_STATUS_INVALID);
   }
   
   // 更新订单状态为已支付（使用真正的订单ID）
@@ -195,6 +244,23 @@ export const payOrder = async (
     'UPDATE orders SET status = "paid", payment_method = ?, payment_time = NOW() WHERE id = ?',
     [paymentMethod, order.id]
   );
+  
+  logger.info('订单支付成功', { orderId: order.id, orderNo: order.order_no, buyerId, paymentMethod });
+
+  // 发送通知给卖家：订单已支付
+  try {
+    // 获取物品信息用于通知内容
+    const item = await itemService.getItemById(order.item_id);
+    await notificationService.createNotification(
+      order.seller_id,
+      '订单已支付',
+      `买家已支付物品「${item.title}」的订单（订单编号：${order.order_no}），请尽快安排发货。`,
+      'order',
+      order.id
+    );
+  } catch (notifyError) {
+    logger.error('发送支付通知失败', { error: String(notifyError) });
+  }
 };
 
 /**
@@ -208,16 +274,18 @@ export const shipOrder = async (
   orderIdOrNo: string,
   sellerId: string
 ): Promise<void> => {
+  assertRequiredId(orderIdOrNo, '订单ID');
+  assertRequiredId(sellerId, '卖家ID');
   const order = await getOrderById(orderIdOrNo);
   
   // 检查权限
   if (order.seller_id !== sellerId) {
-    throw new Error('无权操作此订单');
+    throw AppError.forbidden('无权操作此订单', ErrorCode.FORBIDDEN);
   }
   
   // 检查订单状态
   if (order.status !== 'paid') {
-    throw new Error('订单状态不正确，需要先支付');
+    throw AppError.badRequest('订单状态不正确，需要先支付', ErrorCode.ORDER_STATUS_INVALID);
   }
   
   // 更新订单状态（使用真正的订单ID）
@@ -225,6 +293,22 @@ export const shipOrder = async (
     'UPDATE orders SET status = "shipping", delivery_time = NOW() WHERE id = ?',
     [order.id]
   );
+  
+  logger.info('订单发货成功', { orderId: order.id, orderNo: order.order_no, sellerId });
+
+  // 发送通知给买家：卖家已发货
+  try {
+    const item = await itemService.getItemById(order.item_id);
+    await notificationService.createNotification(
+      order.buyer_id,
+      '卖家已发货',
+      `您购买的物品「${item.title}」（订单编号：${order.order_no}）已发货，请注意查收并确认收货。`,
+      'order',
+      order.id
+    );
+  } catch (notifyError) {
+    logger.error('发送发货通知失败', { error: String(notifyError) });
+  }
 };
 
 /**
@@ -238,16 +322,18 @@ export const completeOrder = async (
   orderIdOrNo: string,
   buyerId: string
 ): Promise<void> => {
+  assertRequiredId(orderIdOrNo, '订单ID');
+  assertRequiredId(buyerId, '买家ID');
   const order = await getOrderById(orderIdOrNo);
   
   // 检查权限
   if (order.buyer_id !== buyerId) {
-    throw new Error('无权操作此订单');
+    throw AppError.forbidden('无权操作此订单', ErrorCode.FORBIDDEN);
   }
   
   // 检查订单状态
   if (order.status !== 'shipping') {
-    throw new Error('订单状态不正确');
+    throw AppError.badRequest('订单状态不正确', ErrorCode.ORDER_STATUS_INVALID);
   }
   
   const connection = await getConnection();
@@ -274,6 +360,22 @@ export const completeOrder = async (
     );
     
     await connection.commit();
+    
+    logger.info('订单确认收货', { orderId: order.id, orderNo: order.order_no, buyerId, sellerId: order.seller_id, itemId: order.item_id });
+
+    // 发送通知给卖家：交易完成
+    try {
+      const item = await itemService.getItemById(order.item_id);
+      await notificationService.createNotification(
+        order.seller_id,
+        '交易已完成',
+        `买家已确认收货，物品「${item.title}」（订单编号：${order.order_no}）交易成功完成。感谢您的交易！`,
+        'order',
+        order.id
+      );
+    } catch (notifyError) {
+      logger.error('发送交易完成通知失败', { error: String(notifyError) });
+    }
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -292,16 +394,18 @@ export const cancelOrder = async (
   orderIdOrNo: string,
   userId: string
 ): Promise<void> => {
+  assertRequiredId(orderIdOrNo, '订单ID');
+  assertRequiredId(userId, '用户ID');
   const order = await getOrderById(orderIdOrNo);
   
   // 检查权限：买家或卖家都可以取消
   if (order.buyer_id !== userId && order.seller_id !== userId) {
-    throw new Error('无权操作此订单');
+    throw AppError.forbidden('无权操作此订单', ErrorCode.FORBIDDEN);
   }
   
   // 检查订单状态：只有待支付和已支付状态可以取消
   if (order.status !== 'pending' && order.status !== 'paid') {
-    throw new Error('当前状态不允许取消订单');
+    throw AppError.badRequest('当前状态不允许取消订单', ErrorCode.ORDER_STATUS_INVALID);
   }
   
   const connection = await getConnection();
@@ -330,6 +434,26 @@ export const cancelOrder = async (
     }
     
     await connection.commit();
+    
+    logger.info('订单已取消', { orderId: order.id, orderNo: order.order_no, cancelledBy: userId, previousStatus: order.status });
+
+    // 发送通知给对方：订单已取消
+    try {
+      const item = await itemService.getItemById(order.item_id);
+      // 确定通知接收者（通知对方）
+      const recipientId = userId === order.buyer_id ? order.seller_id : order.buyer_id;
+      const cancellerRole = userId === order.buyer_id ? '买家' : '卖家';
+      
+      await notificationService.createNotification(
+        recipientId,
+        '订单已取消',
+        `${cancellerRole}已取消物品「${item.title}」的订单（订单编号：${order.order_no}）。`,
+        'order',
+        order.id
+      );
+    } catch (notifyError) {
+      logger.error('发送订单取消通知失败', { error: String(notifyError) });
+    }
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -405,6 +529,7 @@ export const createReview = async (
   reviewerId: string,
   params: CreateReviewParams
 ): Promise<number> => {
+  assertRequiredId(reviewerId, '评价者ID');
   const { order_id, rating, content, images, is_anonymous } = params;
   
   // 获取订单信息
@@ -412,7 +537,7 @@ export const createReview = async (
   
   // 检查订单状态
   if (order.status !== 'completed') {
-    throw new Error('只有已完成的订单可以评价');
+    throw AppError.badRequest('只有已完成的订单可以评价', ErrorCode.ORDER_STATUS_INVALID);
   }
   
   // 确定被评价者
@@ -424,7 +549,7 @@ export const createReview = async (
     // 卖家评价买家
     reviewedId = order.buyer_id;
   } else {
-    throw new Error('无权评价此订单');
+    throw AppError.forbidden('无权评价此订单', ErrorCode.FORBIDDEN);
   }
   
   // 检查是否已评价（使用真正的订单ID）
@@ -434,7 +559,7 @@ export const createReview = async (
   );
   
   if (existingReviews.length > 0) {
-    throw new Error('您已评价过此订单');
+    throw AppError.badRequest('您已评价过此订单', ErrorCode.ORDER_ALREADY_REVIEWED);
   }
   
   // 创建评价
@@ -451,6 +576,25 @@ export const createReview = async (
   const creditDelta = rating >= 4 ? 2 : (rating <= 2 ? -3 : 0);
   if (creditDelta !== 0) {
     await userService.updateCreditScore(reviewedId, creditDelta);
+  }
+  
+  logger.info('订单评价创建成功', { orderId: order.id, orderNo: order.order_no, reviewerId, reviewedId, rating, creditDelta });
+
+  // 发送通知给被评价者：收到新评价
+  try {
+    const item = await itemService.getItemById(order.item_id);
+    const reviewerRole = order.buyer_id === reviewerId ? '买家' : '卖家';
+    const ratingText = rating >= 4 ? '好评' : (rating <= 2 ? '差评' : '中评');
+    
+    await notificationService.createNotification(
+      reviewedId,
+      '您收到一条新评价',
+      `${is_anonymous ? '匿名用户' : reviewerRole}对您在订单「${item.title}」中的交易给出了${ratingText}（${rating}分）。`,
+      'review',
+      order.id
+    );
+  } catch (notifyError) {
+    logger.error('发送评价通知失败', { error: String(notifyError) });
   }
   
   return result.insertId;

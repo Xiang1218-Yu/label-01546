@@ -7,6 +7,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { query, execute, getConnection } from '../utils/database';
 import { ChatSession, ChatMessage, SendMessageParams } from '../types';
 import { RowDataPacket } from 'mysql2';
+import { AppError, ErrorCode, assertRequiredId } from '../utils/errors';
+import logger from '../utils/logger';
 
 /**
  * 获取或创建聊天会话
@@ -58,6 +60,7 @@ export const sendMessage = async (
   senderId: string,
   params: SendMessageParams
 ): Promise<number> => {
+  assertRequiredId(senderId, '发送者ID');
   const { session_id, receiver_id, item_id, content, message_type = 'text' } = params;
   
   let sessionId = session_id;
@@ -65,7 +68,7 @@ export const sendMessage = async (
   // 如果没有提供会话ID，则创建新会话
   if (!sessionId) {
     if (!receiver_id) {
-      throw new Error('必须提供会话ID或接收者ID');
+      throw AppError.badRequest('必须提供会话ID或接收者ID', ErrorCode.CHAT_PARAM_MISSING);
     }
     sessionId = await getOrCreateSession(senderId, receiver_id, item_id);
   }
@@ -73,7 +76,7 @@ export const sendMessage = async (
   // 验证发送者是否属于该会话
   const session = await getSessionById(sessionId);
   if (session.user1_id !== senderId && session.user2_id !== senderId) {
-    throw new Error('无权在此会话中发送消息');
+    throw AppError.forbidden('无权在此会话中发送消息', ErrorCode.FORBIDDEN);
   }
   
   const connection = await getConnection();
@@ -97,6 +100,8 @@ export const sendMessage = async (
     
     await connection.commit();
     
+    logger.info('消息发送成功', { messageId, sessionId, senderId, messageType: message_type });
+
     return messageId;
   } catch (error) {
     await connection.rollback();
@@ -113,13 +118,14 @@ export const sendMessage = async (
  * @returns 返回会话详情
  */
 export const getSessionById = async (sessionId: string): Promise<ChatSession> => {
+  assertRequiredId(sessionId, '会话ID');
   const sessions = await query<ChatSession>(
     'SELECT * FROM chat_sessions WHERE id = ?',
     [sessionId]
   );
   
   if (sessions.length === 0) {
-    throw new Error('会话不存在');
+    throw AppError.notFound('会话不存在', ErrorCode.CHAT_SESSION_NOT_FOUND);
   }
   
   return sessions[0];
@@ -190,7 +196,7 @@ export const getSessionMessages = async (
   // 检查权限
   const session = await getSessionById(sessionId);
   if (session.user1_id !== userId && session.user2_id !== userId) {
-    throw new Error('无权查看此会话');
+    throw AppError.forbidden('无权查看此会话', ErrorCode.FORBIDDEN);
   }
   
   const offset = (page - 1) * pageSize;
@@ -252,10 +258,12 @@ export const markAsRead = async (
   sessionId: string,
   userId: string
 ): Promise<void> => {
+  assertRequiredId(sessionId, '会话ID');
+  assertRequiredId(userId, '用户ID');
   // 检查权限
   const session = await getSessionById(sessionId);
   if (session.user1_id !== userId && session.user2_id !== userId) {
-    throw new Error('无权操作此会话');
+    throw AppError.forbidden('无权操作此会话', ErrorCode.FORBIDDEN);
   }
   
   await execute(

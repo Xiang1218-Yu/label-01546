@@ -35,6 +35,78 @@ docker-compose down -v
 - 健康检查：http://localhost:3000/health
 - API 基础路径：http://localhost:3000/api
 
+### 本地开发环境启动（不使用 Docker）
+
+#### 环境要求
+
+- Node.js >= 18.0
+- MySQL >= 8.0
+- npm >= 9.0
+
+#### 方式一：使用启动脚本（推荐）
+
+```bash
+# 1. 给脚本添加执行权限
+chmod +x backend/scripts/start-local.sh
+
+# 2. 以开发模式启动（支持热重载）
+./backend/scripts/start-local.sh --dev
+
+# 或以生产模式启动（先编译再运行）
+./backend/scripts/start-local.sh --prod
+
+# 仅安装依赖
+./backend/scripts/start-local.sh --install
+
+# 查看帮助
+./backend/scripts/start-local.sh --help
+```
+
+#### 方式二：手动启动
+
+```bash
+# 1. 进入后端目录
+cd backend
+
+# 2. 安装依赖
+npm install
+
+# 3. 配置环境变量
+cp .env.example .env
+# 编辑 .env 文件，修改数据库密码等配置
+
+# 4. 初始化数据库（确保 MySQL 已启动）
+mysql -u root -p < database/init.sql
+
+# 5. 编译并启动（生产模式）
+npm run build
+npm run start
+
+# 或直接以开发模式启动（无需编译，支持热重载）
+npm run dev
+```
+
+#### 环境变量配置
+
+在 `backend/.env` 文件中配置以下环境变量：
+
+```bash
+# 数据库配置
+DB_HOST=localhost
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=your_password    # 修改为你的 MySQL 密码
+DB_NAME=campus_trade
+
+# JWT配置
+JWT_SECRET=your_jwt_secret_key
+JWT_EXPIRES_IN=7d
+
+# 服务器配置
+PORT=3000
+NODE_ENV=development
+```
+
 ## Services
 
 | 服务 | 说明 | 端口 | 技术栈 |
@@ -110,7 +182,7 @@ curl -X POST http://localhost:3000/api/users/login \
 # 2.4 设置环境变量（替换为实际返回的 token）
 export SELLER_TOKEN="..."
 
- BUYER_TOKEN="..."  # 同样方式获取买家 token
+export BUYER_TOKEN="..."  # 同样方式获取买家 token
 
 # 2.5 获取个人信息
 curl http://localhost:3000/api/users/profile \
@@ -403,6 +475,8 @@ label-01546/
 ```
 
 ### API 接口概览
+
+> 📖 完整的 API 文档（含请求/响应示例、参数说明）请查看 [API.md](./backend/API.md)
 
 | 模块 | 接口路径 | 说明 |
 |------|----------|------|

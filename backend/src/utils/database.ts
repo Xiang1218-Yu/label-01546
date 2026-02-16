@@ -6,6 +6,7 @@
 
 import mysql, { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import config from '../config';
+import logger from './logger';
 
 /**
  * 数据库连接池实例
@@ -40,7 +41,11 @@ export const initDatabase = (): Pool => {
     maxIdle: 10,                 // 最大空闲连接数
   });
 
-  console.log('数据库连接池已初始化');
+  logger.info('数据库连接池已初始化', {
+    host: config.database.host,
+    port: config.database.port,
+    database: config.database.database,
+  });
   return pool;
 };
 
@@ -134,7 +139,7 @@ export const execute = async (
 export const closeDatabase = async (): Promise<void> => {
   if (pool) {
     await pool.end();
-    console.log('数据库连接池已关闭');
+    logger.info('数据库连接池已关闭');
   }
 };
 

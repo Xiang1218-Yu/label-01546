@@ -7,6 +7,8 @@ import { v4 as uuidv4 } from 'uuid';
 import bcrypt from 'bcryptjs';
 import { query, execute } from '../utils/database';
 import { generateToken } from '../middleware/auth';
+import { AppError, ErrorCode } from '../utils/errors';
+import logger from '../utils/logger';
 import {
   User,
   RegisterParams,
@@ -41,7 +43,7 @@ export const register = async (
     [username]
   );
   if (existingUsername.length > 0) {
-    throw new Error('用户名已被使用');
+    throw AppError.badRequest('用户名已被使用', ErrorCode.USERNAME_EXISTS);
   }
   
   // 检查邮箱是否已存在
@@ -50,7 +52,7 @@ export const register = async (
     [email]
   );
   if (existingEmail.length > 0) {
-    throw new Error('邮箱已被注册');
+    throw AppError.badRequest('邮箱已被注册', ErrorCode.EMAIL_EXISTS);
   }
   
   // 生成用户ID（UUID）
@@ -71,6 +73,8 @@ export const register = async (
   // 生成登录Token
   const token = generateToken({ userId, username });
   
+  logger.info('用户注册成功', { userId, username, email });
+
   return { userId, token };
 };
 
@@ -96,25 +100,25 @@ export const login = async (
   
   // 检查用户是否存在
   if (users.length === 0) {
-    throw new Error('用户名或密码错误');
+    throw AppError.badRequest('用户名或密码错误', ErrorCode.PASSWORD_WRONG);
   }
   
   const user = users[0];
   
   // 检查账户状态
   if (user.status === 'banned') {
-    throw new Error('账户已被禁用');
+    throw AppError.forbidden('账户已被禁用', ErrorCode.ACCOUNT_DISABLED);
   }
   
   if (user.status === 'inactive') {
-    throw new Error('账户未激活');
+    throw AppError.badRequest('账户未激活', ErrorCode.ACCOUNT_INACTIVE);
   }
   
   // 验证密码
   // bcrypt.compare会自动处理盐的对比
   const isPasswordValid = await bcrypt.compare(password, user.password);
   if (!isPasswordValid) {
-    throw new Error('用户名或密码错误');
+    throw AppError.badRequest('用户名或密码错误', ErrorCode.PASSWORD_WRONG);
   }
   
   // 生成Token
@@ -123,6 +127,8 @@ export const login = async (
   // 返回用户信息（排除密码字段）
   const { password: _, ...userWithoutPassword } = user;
   
+  logger.info('用户登录成功', { userId: user.id, username: user.username });
+
   return { user: userWithoutPassword, token };
 };
 
@@ -142,7 +148,7 @@ export const getUserById = async (
   );
   
   if (users.length === 0) {
-    throw new Error('用户不存在');
+    throw AppError.notFound('用户不存在', ErrorCode.USER_NOT_FOUND);
   }
   
   const { password: _, ...userWithoutPassword } = users[0];
@@ -165,7 +171,7 @@ export const getUserPublicInfo = async (
   );
   
   if (users.length === 0) {
-    throw new Error('用户不存在');
+    throw AppError.notFound('用户不存在', ErrorCode.USER_NOT_FOUND);
   }
   
   return users[0] as unknown as UserPublicInfo;
@@ -255,13 +261,13 @@ export const changePassword = async (
   );
   
   if (users.length === 0) {
-    throw new Error('用户不存在');
+    throw AppError.notFound('用户不存在', ErrorCode.USER_NOT_FOUND);
   }
   
   // 验证旧密码
   const isOldPasswordValid = await bcrypt.compare(oldPassword, users[0].password);
   if (!isOldPasswordValid) {
-    throw new Error('原密码错误');
+    throw AppError.badRequest('原密码错误', ErrorCode.PASSWORD_WRONG);
   }
   
   // 加密新密码
@@ -272,6 +278,8 @@ export const changePassword = async (
     'UPDATE users SET password = ? WHERE id = ?',
     [hashedNewPassword, userId]
   );
+  
+  logger.info('用户修改密码', { userId });
 };
 
 /**

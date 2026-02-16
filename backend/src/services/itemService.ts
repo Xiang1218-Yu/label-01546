@@ -13,6 +13,8 @@ import {
   Category,
 } from '../types';
 import { RowDataPacket } from 'mysql2';
+import { AppError, ErrorCode, assertRequiredId } from '../utils/errors';
+import logger from '../utils/logger';
 
 /**
  * 创建新物品
@@ -25,6 +27,7 @@ export const createItem = async (
   sellerId: string,
   params: CreateItemParams
 ): Promise<string> => {
+  assertRequiredId(sellerId, '卖家ID');
   const {
     category_id,
     title,
@@ -61,6 +64,8 @@ export const createItem = async (
     ]
   );
   
+  logger.info('物品创建成功', { itemId, sellerId, title, price, conditionLevel: condition_level });
+
   return itemId;
 };
 
@@ -78,17 +83,19 @@ export const publishItem = async (
   const item = await getItemById(itemId);
   
   if (item.seller_id !== sellerId) {
-    throw new Error('无权操作此物品');
+    throw AppError.forbidden('无权操作此物品', ErrorCode.FORBIDDEN);
   }
   
   if (item.status !== 'draft') {
-    throw new Error('只有草稿状态的物品可以发布');
+    throw AppError.badRequest('只有草稿状态的物品可以发布', ErrorCode.ITEM_NOT_AVAILABLE);
   }
   
   await execute(
     'UPDATE items SET status = "published" WHERE id = ?',
     [itemId]
   );
+  
+  logger.info('物品发布成功', { itemId, sellerId });
 };
 
 /**
@@ -98,13 +105,14 @@ export const publishItem = async (
  * @returns 返回物品详情
  */
 export const getItemById = async (itemId: string): Promise<Item> => {
+  assertRequiredId(itemId, '物品ID');
   const items = await query<Item>(
     'SELECT * FROM items WHERE id = ?',
     [itemId]
   );
   
   if (items.length === 0) {
-    throw new Error('物品不存在');
+    throw AppError.notFound('物品不存在', ErrorCode.ITEM_NOT_FOUND);
   }
   
   return items[0];
@@ -138,7 +146,7 @@ export const getItemDetail = async (
   );
   
   if (items.length === 0) {
-    throw new Error('物品不存在');
+    throw AppError.notFound('物品不存在', ErrorCode.ITEM_NOT_FOUND);
   }
   
   const item = items[0];
@@ -171,7 +179,7 @@ export const updateItem = async (
   const item = await getItemById(itemId);
   
   if (item.seller_id !== sellerId) {
-    throw new Error('无权操作此物品');
+    throw AppError.forbidden('无权操作此物品', ErrorCode.FORBIDDEN);
   }
   
   // 构建更新SQL
@@ -242,13 +250,15 @@ export const deleteItem = async (
   const item = await getItemById(itemId);
   
   if (item.seller_id !== sellerId) {
-    throw new Error('无权操作此物品');
+    throw AppError.forbidden('无权操作此物品', ErrorCode.FORBIDDEN);
   }
   
   await execute(
     'UPDATE items SET status = "removed" WHERE id = ?',
     [itemId]
   );
+  
+  logger.info('物品删除成功', { itemId, sellerId });
 };
 
 /**
@@ -413,6 +423,8 @@ export const favoriteItem = async (
   userId: string,
   itemId: string
 ): Promise<void> => {
+  assertRequiredId(userId, '用户ID');
+  assertRequiredId(itemId, '物品ID');
   // 检查物品是否存在
   await getItemById(itemId);
   
@@ -428,7 +440,7 @@ export const favoriteItem = async (
     );
     
     if ((existing[0] as any[]).length > 0) {
-      throw new Error('已收藏该物品');
+      throw AppError.badRequest('已收藏该物品', ErrorCode.ITEM_ALREADY_FAVORITED);
     }
     
     // 添加收藏记录
@@ -462,6 +474,8 @@ export const unfavoriteItem = async (
   userId: string,
   itemId: string
 ): Promise<void> => {
+  assertRequiredId(userId, '用户ID');
+  assertRequiredId(itemId, '物品ID');
   const connection = await getConnection();
   
   try {
@@ -474,7 +488,7 @@ export const unfavoriteItem = async (
     );
     
     if ((result[0] as any).affectedRows === 0) {
-      throw new Error('未收藏该物品');
+      throw AppError.badRequest('未收藏该物品', ErrorCode.ITEM_NOT_FAVORITED);
     }
     
     // 更新物品收藏数

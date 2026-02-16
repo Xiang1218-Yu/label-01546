@@ -8,6 +8,7 @@ import jwt from 'jsonwebtoken';
 import config from '../config';
 import { unauthorized } from '../utils/response';
 import { JWTPayload } from '../types';
+import logger from '../utils/logger';
 
 /**
  * 认证中间件
@@ -69,7 +70,7 @@ export const authMiddleware = (
     }
   } catch (error) {
     // 捕获其他未知错误
-    console.error('认证中间件错误:', error);
+    logger.error('认证中间件错误', { error: String(error) });
     unauthorized(res, '身份验证过程出错');
   }
 };

@@ -7,6 +7,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { query, execute, getConnection } from '../utils/database';
 import { SharedResource, CreateResourceParams, UpdateResourceParams, SearchResourceParams } from '../types';
 import { RowDataPacket } from 'mysql2';
+import { AppError, ErrorCode, assertRequiredId } from '../utils/errors';
+import logger from '../utils/logger';
 
 /**
  * 创建共享资源
@@ -19,6 +21,7 @@ export const createResource = async (
   userId: string,
   params: CreateResourceParams
 ): Promise<string> => {
+  assertRequiredId(userId, '用户ID');
   const {
     title,
     description,
@@ -53,6 +56,8 @@ export const createResource = async (
     ]
   );
   
+  logger.info('资源创建成功', { resourceId, userId, title, resourceType: resource_type, isFree: is_free });
+
   return resourceId;
 };
 
@@ -63,13 +68,14 @@ export const createResource = async (
  * @returns 返回资源详情
  */
 export const getResourceById = async (resourceId: string): Promise<SharedResource> => {
+  assertRequiredId(resourceId, '资源ID');
   const resources = await query<SharedResource>(
     'SELECT * FROM shared_resources WHERE id = ?',
     [resourceId]
   );
   
   if (resources.length === 0) {
-    throw new Error('资源不存在');
+    throw AppError.notFound('资源不存在', ErrorCode.RESOURCE_NOT_FOUND);
   }
   
   return resources[0];
@@ -93,7 +99,7 @@ export const getResourceDetail = async (
   );
   
   if (resources.length === 0) {
-    throw new Error('资源不存在');
+    throw AppError.notFound('资源不存在', ErrorCode.RESOURCE_NOT_FOUND);
   }
   
   const resource = resources[0];
@@ -120,10 +126,12 @@ export const updateResource = async (
   userId: string,
   params: UpdateResourceParams
 ): Promise<SharedResource> => {
+  assertRequiredId(resourceId, '资源ID');
+  assertRequiredId(userId, '用户ID');
   const resource = await getResourceById(resourceId);
   
   if (resource.user_id !== userId) {
-    throw new Error('无权操作此资源');
+    throw AppError.forbidden('无权操作此资源', ErrorCode.FORBIDDEN);
   }
   
   // 构建更新SQL
@@ -170,6 +178,8 @@ export const updateResource = async (
     updateValues
   );
   
+  logger.info('资源更新成功', { resourceId, userId, updatedFields: Object.keys(params) });
+
   return getResourceById(resourceId);
 };
 
@@ -183,16 +193,20 @@ export const deleteResource = async (
   resourceId: string,
   userId: string
 ): Promise<void> => {
+  assertRequiredId(resourceId, '资源ID');
+  assertRequiredId(userId, '用户ID');
   const resource = await getResourceById(resourceId);
   
   if (resource.user_id !== userId) {
-    throw new Error('无权操作此资源');
+    throw AppError.forbidden('无权操作此资源', ErrorCode.FORBIDDEN);
   }
   
   await execute(
     'UPDATE shared_resources SET status = "removed" WHERE id = ?',
     [resourceId]
   );
+  
+  logger.info('资源删除成功', { resourceId, userId });
 };
 
 /**
@@ -329,11 +343,13 @@ export const downloadResource = async (
   resourceId: string,
   userId: string
 ): Promise<string> => {
+  assertRequiredId(resourceId, '资源ID');
+  assertRequiredId(userId, '用户ID');
   const resource = await getResourceById(resourceId);
   
   // 检查资源状态
   if (resource.status !== 'approved') {
-    throw new Error('资源不可用');
+    throw AppError.badRequest('资源不可用', ErrorCode.RESOURCE_UNAVAILABLE);
   }
   
   // 检查是否需要积分
@@ -367,6 +383,8 @@ export const downloadResource = async (
     connection.release();
   }
   
+  logger.info('资源下载成功', { resourceId, userId, title: resource.title });
+
   return resource.file_url || '';
 };
 
