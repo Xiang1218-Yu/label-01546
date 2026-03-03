@@ -10,6 +10,7 @@
  * 5. 连接数据库
  */
 
+import 'dotenv/config';
 import express, { Express, Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import config from './config';

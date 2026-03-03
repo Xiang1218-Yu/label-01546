@@ -1590,12 +1590,14 @@ curl -X POST http://localhost:3000/api/resources \
 ```json
 {
   "code": 0,
-  "message": "创建成功",
+  "message": "创建成功，请发布后对外可见",
   "data": {
     "id": "res-xxxx-xxxx"
   }
 }
 ```
+
+> 注意：创建后资源状态为 `pending`，需要资源所有者调用发布接口变更为 `approved` 后，才可被公开搜索和下载。
 
 ---
 
@@ -1723,7 +1725,37 @@ curl -X DELETE http://localhost:3000/api/resources/res-xxxx-xxxx \
 
 ---
 
-### 5.6 下载资源
+### 5.6 发布资源
+
+`POST /api/resources/:id/publish`
+
+认证：✅ 需要（仅资源所有者）
+
+**路径参数**
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| id | string (UUID) | 资源 ID |
+
+**请求示例**
+
+```bash
+curl -X POST http://localhost:3000/api/resources/res-xxxx-xxxx/publish \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**成功响应**
+
+```json
+{
+  "code": 0,
+  "message": "发布成功"
+}
+```
+
+---
+
+### 5.7 下载资源
 
 `POST /api/resources/:id/download`
 
@@ -1755,7 +1787,7 @@ curl -X POST http://localhost:3000/api/resources/res-xxxx-xxxx/download \
 
 ---
 
-### 5.7 点赞资源
+### 5.8 点赞资源
 
 `POST /api/resources/:id/like`
 
@@ -1784,7 +1816,7 @@ curl -X POST http://localhost:3000/api/resources/res-xxxx-xxxx/like
 
 ---
 
-### 5.8 获取我的资源列表
+### 5.9 获取我的资源列表
 
 `GET /api/resources/my/list`
 
@@ -1831,7 +1863,7 @@ curl "http://localhost:3000/api/resources/my/list" \
 
 ---
 
-### 5.9 获取我的下载记录
+### 5.10 获取我的下载记录
 
 `GET /api/resources/my/downloads`
 

@@ -38,7 +38,7 @@ export const createResource = asyncHandler(async (req: Request, res: Response): 
     title, description, resource_type, file_url, file_size, tags, is_free, points_required,
   });
 
-  success(res, { id: resourceId }, '创建成功，等待审核');
+  success(res, { id: resourceId }, '创建成功，请发布后对外可见');
 });
 
 /**
@@ -92,6 +92,24 @@ export const deleteResource = asyncHandler(async (req: Request, res: Response): 
 
   await resourceService.deleteResource(id, userId);
   success(res, null, '删除成功');
+});
+
+/**
+ * 发布资源
+ * POST /api/resources/:id/publish
+ * 需要登录（仅资源所有者）
+ */
+export const publishResource = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user!.userId;
+  const { id } = req.params;
+
+  if (!isValidUUID(id)) {
+    error(res, '无效的资源ID');
+    return;
+  }
+
+  await resourceService.publishResource(id, userId);
+  success(res, null, '发布成功');
 });
 
 /**
@@ -186,5 +204,6 @@ export const getMyDownloads = asyncHandler(async (req: Request, res: Response): 
 // 导出所有控制器方法
 export default {
   createResource, getResourceDetail, updateResource, deleteResource,
+  publishResource,
   searchResources, getMyResources, downloadResource, likeResource, getMyDownloads,
 };

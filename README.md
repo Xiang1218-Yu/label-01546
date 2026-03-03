@@ -74,6 +74,7 @@ npm install
 # 3. 配置环境变量
 cp .env.example .env
 # 编辑 .env 文件，修改数据库密码等配置
+# npm run dev / npm run start 会自动加载 backend/.env（无需手动 export）
 
 # 4. 初始化数据库（确保 MySQL 已启动）
 mysql -u root -p < database/init.sql
@@ -141,6 +142,144 @@ curl -X POST http://localhost:3000/api/users/login \
 ```
 Authorization: Bearer <token>
 ```
+
+## 题目内容
+
+开发一个校园二手物品交易与资源共享平台的后端系统，具体要求如下：
+
+1. 技术栈要求：
+- 编程语言：使用TypeScript进行所有代码编写，充分利用其类型系统、接口、泛型等特性确保代码类型安全
+- 数据库：采用MySQL数据库进行数据存储与管理
+
+2. 开发规范：
+- 模块化开发：代码需采用模块化组织方式，按功能划分清晰的模块结构，确保良好的可维护性和扩展性
+- 代码注释：为所有关键代码（包括函数、类、复杂逻辑）添加详细注释，注释内容应通俗易懂，确保编程基础薄弱的开发人员能够理解代码功能和实现逻辑
+
+3. 功能实现：
+- 专注于后端功能开发，无需实现前端页面
+- 实现二手物品交易的核心业务逻辑，包括但不限于：用户管理、物品发布与管理、交易流程、资源共享等基础功能模块
+- 确保所有功能能够正常运行，满足基本业务需求
+
+4. 交付要求：
+- 提供完整的后端源代码
+- 包含必要的数据库设计文件及初始化脚本
+- 无需编写测试用例，以功能实现为首要目标
+
+---
+
+## 项目介绍
+
+本项目是一个校园二手物品交易与资源共享平台的后端系统，基于 TypeScript + Express + MySQL 开发，采用 Docker 容器化部署。
+
+### 功能模块
+
+- **用户管理**：注册、登录、JWT 认证、个人信息管理、信用积分
+- **物品管理**：发布、编辑、搜索（关键词/分类/价格/新旧程度）、收藏、分类体系
+- **交易流程**：下单、支付、发货、确认收货、取消订单
+- **评价系统**：交易完成后互评、匿名评价、信用分自动调整
+- **聊天功能**：买卖双方即时沟通、会话管理、未读消息统计
+- **资源共享**：学习资料分享、资源搜索与下载、点赞
+- **通知系统**：系统通知、未读统计、批量已读
+- **举报功能**：违规内容举报
+
+### 项目结构
+
+```
+label-01546/
+├── docker-compose.yml              # Docker Compose 编排文件
+├── .gitignore                      # Git 忽略规则
+├── README.md                       # 项目说明文档
+└── backend/                        # 后端项目
+    ├── Dockerfile                  # 后端 Docker 构建文件
+    ├── wait-for-db.sh              # 数据库等待脚本
+    ├── package.json                # Node.js 依赖配置
+    ├── package-lock.json           # 依赖版本锁定文件
+    ├── tsconfig.json               # TypeScript 编译配置
+    ├── .env.example                # 环境变量示例
+    ├── database/
+    │   └── init.sql                # 数据库初始化脚本
+    └── src/
+        ├── app.ts                  # 应用入口
+        ├── config/
+        │   └── index.ts            # 配置管理
+        ├── types/
+        │   └── index.ts            # TypeScript 类型定义
+        ├── utils/
+        │   ├── database.ts         # 数据库连接池
+        │   ├── response.ts         # 响应格式化工具
+        │   └── validator.ts        # 数据验证工具
+        ├── middleware/
+        │   └── auth.ts             # JWT 认证中间件
+        ├── services/
+        │   ├── userService.ts      # 用户业务逻辑
+        │   ├── itemService.ts      # 物品业务逻辑
+        │   ├── orderService.ts     # 订单业务逻辑
+        │   ├── chatService.ts      # 聊天业务逻辑
+        │   ├── resourceService.ts  # 资源共享业务逻辑
+        │   └── notificationService.ts  # 通知业务逻辑
+        ├── controllers/
+        │   ├── userController.ts   # 用户控制器
+        │   ├── itemController.ts   # 物品控制器
+        │   ├── orderController.ts  # 订单控制器
+        │   ├── chatController.ts   # 聊天控制器
+        │   ├── resourceController.ts   # 资源控制器
+        │   └── notificationController.ts  # 通知控制器
+        └── routes/
+            ├── index.ts            # 路由汇总
+            ├── userRoutes.ts       # 用户路由
+            ├── itemRoutes.ts       # 物品路由
+            ├── orderRoutes.ts      # 订单路由
+            ├── chatRoutes.ts       # 聊天路由
+            ├── resourceRoutes.ts   # 资源路由
+            ├── notificationRoutes.ts  # 通知路由
+            └── reportRoutes.ts     # 举报路由
+```
+
+### API 接口概览
+
+> 📖 完整的 API 文档（含请求/响应示例、参数说明）请查看 [API.md](./backend/API.md)
+
+| 模块 | 接口路径 | 说明 |
+|------|----------|------|
+| 用户 | POST /api/users/register | 用户注册 |
+| 用户 | POST /api/users/login | 用户登录 |
+| 用户 | GET /api/users/profile | 获取个人信息 |
+| 用户 | PUT /api/users/profile | 更新个人信息 |
+| 用户 | PUT /api/users/password | 修改密码 |
+| 物品 | GET /api/items | 搜索物品 |
+| 物品 | POST /api/items | 创建物品 |
+| 物品 | GET /api/items/:id | 物品详情 |
+| 物品 | PUT /api/items/:id | 更新物品 |
+| 物品 | DELETE /api/items/:id | 删除物品 |
+| 物品 | POST /api/items/:id/publish | 发布物品 |
+| 物品 | POST /api/items/:id/favorite | 收藏物品 |
+| 分类 | GET /api/categories | 获取分类列表 |
+| 订单 | POST /api/orders | 创建订单 |
+| 订单 | GET /api/orders/:id | 订单详情 |
+| 订单 | POST /api/orders/:id/pay | 支付订单 |
+| 订单 | POST /api/orders/:id/ship | 发货 |
+| 订单 | POST /api/orders/:id/complete | 确认收货 |
+| 订单 | POST /api/orders/:id/cancel | 取消订单 |
+| 订单 | POST /api/orders/:id/review | 评价 |
+| 资源 | GET /api/resources | 搜索资源 |
+| 资源 | POST /api/resources | 创建资源 |
+| 资源 | POST /api/resources/:id/publish | 发布资源 |
+| 资源 | POST /api/resources/:id/download | 下载资源 |
+| 聊天 | GET /api/chat/sessions | 会话列表 |
+| 聊天 | POST /api/chat/messages | 发送消息 |
+| 通知 | GET /api/notifications | 通知列表 |
+| 举报 | POST /api/reports | 创建举报 |
+
+### 技术架构
+
+- **语言**：TypeScript（严格类型检查）
+- **框架**：Express.js
+- **数据库**：MySQL 8.0
+- **认证**：JWT (JSON Web Token)
+- **密码加密**：bcryptjs
+- **容器化**：Docker + Docker Compose
+- **架构模式**：Controller → Service → Database 三层架构
+
 
 ## 自测流程
 
@@ -325,10 +464,18 @@ curl -X POST http://localhost:3000/api/resources \
     "is_free":true
   }'
 
-# 6.2 搜索资源
+# 6.2 发布资源（创建后需发布才会在搜索中可见）
+curl -X POST http://localhost:3000/api/resources/RESOURCE_ID/publish \
+  -H "Authorization: Bearer $SELLER_TOKEN"
+
+# 6.3 搜索资源
 curl "http://localhost:3000/api/resources?keyword=高数"
 
-# 6.3 点赞资源
+# 6.4 下载资源
+curl -X POST http://localhost:3000/api/resources/RESOURCE_ID/download \
+  -H "Authorization: Bearer $BUYER_TOKEN"
+
+# 6.5 点赞资源
 curl -X POST http://localhost:3000/api/resources/RESOURCE_ID/like
 ```
 
@@ -381,139 +528,3 @@ docker-compose down -v
 | 确认收货 | 订单状态变为 `completed`，物品变为 `sold` |
 | 评价 | 评价保存成功，卖家信用分增加 |
 | 发送消息 | 消息保存成功，创建聊天会话 |
-
-## 题目内容
-
-开发一个校园二手物品交易与资源共享平台的后端系统，具体要求如下：
-
-1. 技术栈要求：
-- 编程语言：使用TypeScript进行所有代码编写，充分利用其类型系统、接口、泛型等特性确保代码类型安全
-- 数据库：采用MySQL数据库进行数据存储与管理
-
-2. 开发规范：
-- 模块化开发：代码需采用模块化组织方式，按功能划分清晰的模块结构，确保良好的可维护性和扩展性
-- 代码注释：为所有关键代码（包括函数、类、复杂逻辑）添加详细注释，注释内容应通俗易懂，确保编程基础薄弱的开发人员能够理解代码功能和实现逻辑
-
-3. 功能实现：
-- 专注于后端功能开发，无需实现前端页面
-- 实现二手物品交易的核心业务逻辑，包括但不限于：用户管理、物品发布与管理、交易流程、资源共享等基础功能模块
-- 确保所有功能能够正常运行，满足基本业务需求
-
-4. 交付要求：
-- 提供完整的后端源代码
-- 包含必要的数据库设计文件及初始化脚本
-- 无需编写测试用例，以功能实现为首要目标
-
----
-
-## 项目介绍
-
-本项目是一个校园二手物品交易与资源共享平台的后端系统，基于 TypeScript + Express + MySQL 开发，采用 Docker 容器化部署。
-
-### 功能模块
-
-- **用户管理**：注册、登录、JWT 认证、个人信息管理、信用积分
-- **物品管理**：发布、编辑、搜索（关键词/分类/价格/新旧程度）、收藏、分类体系
-- **交易流程**：下单、支付、发货、确认收货、取消订单
-- **评价系统**：交易完成后互评、匿名评价、信用分自动调整
-- **聊天功能**：买卖双方即时沟通、会话管理、未读消息统计
-- **资源共享**：学习资料分享、资源搜索与下载、点赞
-- **通知系统**：系统通知、未读统计、批量已读
-- **举报功能**：违规内容举报
-
-### 项目结构
-
-```
-label-01546/
-├── docker-compose.yml              # Docker Compose 编排文件
-├── .gitignore                      # Git 忽略规则
-├── README.md                       # 项目说明文档
-└── backend/                        # 后端项目
-    ├── Dockerfile                  # 后端 Docker 构建文件
-    ├── wait-for-db.sh              # 数据库等待脚本
-    ├── package.json                # Node.js 依赖配置
-    ├── package-lock.json           # 依赖版本锁定文件
-    ├── tsconfig.json               # TypeScript 编译配置
-    ├── .env.example                # 环境变量示例
-    ├── database/
-    │   └── init.sql                # 数据库初始化脚本
-    └── src/
-        ├── app.ts                  # 应用入口
-        ├── config/
-        │   └── index.ts            # 配置管理
-        ├── types/
-        │   └── index.ts            # TypeScript 类型定义
-        ├── utils/
-        │   ├── database.ts         # 数据库连接池
-        │   ├── response.ts         # 响应格式化工具
-        │   └── validator.ts        # 数据验证工具
-        ├── middleware/
-        │   └── auth.ts             # JWT 认证中间件
-        ├── services/
-        │   ├── userService.ts      # 用户业务逻辑
-        │   ├── itemService.ts      # 物品业务逻辑
-        │   ├── orderService.ts     # 订单业务逻辑
-        │   ├── chatService.ts      # 聊天业务逻辑
-        │   ├── resourceService.ts  # 资源共享业务逻辑
-        │   └── notificationService.ts  # 通知业务逻辑
-        ├── controllers/
-        │   ├── userController.ts   # 用户控制器
-        │   ├── itemController.ts   # 物品控制器
-        │   ├── orderController.ts  # 订单控制器
-        │   ├── chatController.ts   # 聊天控制器
-        │   ├── resourceController.ts   # 资源控制器
-        │   └── notificationController.ts  # 通知控制器
-        └── routes/
-            ├── index.ts            # 路由汇总
-            ├── userRoutes.ts       # 用户路由
-            ├── itemRoutes.ts       # 物品路由
-            ├── orderRoutes.ts      # 订单路由
-            ├── chatRoutes.ts       # 聊天路由
-            ├── resourceRoutes.ts   # 资源路由
-            ├── notificationRoutes.ts  # 通知路由
-            └── reportRoutes.ts     # 举报路由
-```
-
-### API 接口概览
-
-> 📖 完整的 API 文档（含请求/响应示例、参数说明）请查看 [API.md](./backend/API.md)
-
-| 模块 | 接口路径 | 说明 |
-|------|----------|------|
-| 用户 | POST /api/users/register | 用户注册 |
-| 用户 | POST /api/users/login | 用户登录 |
-| 用户 | GET /api/users/profile | 获取个人信息 |
-| 用户 | PUT /api/users/profile | 更新个人信息 |
-| 用户 | PUT /api/users/password | 修改密码 |
-| 物品 | GET /api/items | 搜索物品 |
-| 物品 | POST /api/items | 创建物品 |
-| 物品 | GET /api/items/:id | 物品详情 |
-| 物品 | PUT /api/items/:id | 更新物品 |
-| 物品 | DELETE /api/items/:id | 删除物品 |
-| 物品 | POST /api/items/:id/publish | 发布物品 |
-| 物品 | POST /api/items/:id/favorite | 收藏物品 |
-| 分类 | GET /api/categories | 获取分类列表 |
-| 订单 | POST /api/orders | 创建订单 |
-| 订单 | GET /api/orders/:id | 订单详情 |
-| 订单 | POST /api/orders/:id/pay | 支付订单 |
-| 订单 | POST /api/orders/:id/ship | 发货 |
-| 订单 | POST /api/orders/:id/complete | 确认收货 |
-| 订单 | POST /api/orders/:id/cancel | 取消订单 |
-| 订单 | POST /api/orders/:id/review | 评价 |
-| 资源 | GET /api/resources | 搜索资源 |
-| 资源 | POST /api/resources | 创建资源 |
-| 资源 | POST /api/resources/:id/download | 下载资源 |
-| 聊天 | GET /api/chat/sessions | 会话列表 |
-| 聊天 | POST /api/chat/messages | 发送消息 |
-| 通知 | GET /api/notifications | 通知列表 |
-| 举报 | POST /api/reports | 创建举报 |
-
-### 技术架构
-
-- **语言**：TypeScript（严格类型检查）
-- **框架**：Express.js
-- **数据库**：MySQL 8.0
-- **认证**：JWT (JSON Web Token)
-- **密码加密**：bcryptjs
-- **容器化**：Docker + Docker Compose
-- **架构模式**：Controller → Service → Database 三层架构

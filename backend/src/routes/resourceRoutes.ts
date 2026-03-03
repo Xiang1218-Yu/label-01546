@@ -74,6 +74,12 @@ router.put('/:id', authMiddleware, resourceController.updateResource);
 router.delete('/:id', authMiddleware, resourceController.deleteResource);
 
 /**
+ * 发布资源
+ * POST /api/resources/:id/publish
+ */
+router.post('/:id/publish', authMiddleware, resourceController.publishResource);
+
+/**
  * 下载资源
  * POST /api/resources/:id/download
  */

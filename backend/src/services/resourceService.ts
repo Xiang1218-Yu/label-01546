@@ -209,6 +209,35 @@ export const deleteResource = async (
   logger.info('资源删除成功', { resourceId, userId });
 };
 
+export const publishResource = async (
+  resourceId: string,
+  userId: string
+): Promise<void> => {
+  assertRequiredId(resourceId, '资源ID');
+  assertRequiredId(userId, '用户ID');
+
+  const resource = await getResourceById(resourceId);
+
+  if (resource.user_id !== userId) {
+    throw AppError.forbidden('无权操作此资源', ErrorCode.FORBIDDEN);
+  }
+
+  if (resource.status === 'removed') {
+    throw AppError.badRequest('已删除的资源不能发布', ErrorCode.RESOURCE_UNAVAILABLE);
+  }
+
+  if (resource.status === 'approved') {
+    return;
+  }
+
+  await execute(
+    'UPDATE shared_resources SET status = "approved" WHERE id = ?',
+    [resourceId]
+  );
+
+  logger.info('资源发布成功', { resourceId, userId });
+};
+
 /**
  * 搜索资源
  * 
@@ -410,12 +439,18 @@ export const reviewResource = async (
   resourceId: string,
   approved: boolean
 ): Promise<void> => {
+  assertRequiredId(resourceId, '资源ID');
   const newStatus = approved ? 'approved' : 'rejected';
-  
-  await execute(
+
+  const result = await execute(
     'UPDATE shared_resources SET status = ? WHERE id = ?',
     [newStatus, resourceId]
   );
+
+  const affectedRows = (result as any)?.affectedRows ?? 0;
+  if (affectedRows === 0) {
+    throw AppError.notFound('资源不存在', ErrorCode.RESOURCE_NOT_FOUND);
+  }
 };
 
 /**
@@ -463,6 +498,7 @@ export default {
   deleteResource,
   searchResources,
   getUserResources,
+  publishResource,
   downloadResource,
   likeResource,
   reviewResource,
